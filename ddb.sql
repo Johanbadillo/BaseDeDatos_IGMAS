@@ -141,3 +141,129 @@ CREATE TABLE historial_precio(
     usuario VARCHAR(100) NOT NULL,
     FOREIGN KEY (id_catalogo) REFERENCES catalogo_precio(id)
 );
+
+
+-- -------------------------------------------------------------
+-- DISPARADORES DE CONTROL
+-- -------------------------------------------------------------
+
+DELIMITER $$
+
+CREATE TRIGGER antes_insertar_detalle_cotizacion
+BEFORE INSERT ON detalle_cotizacion
+FOR EACH ROW
+BEGIN
+    DECLARE precio DECIMAL(15,2);
+    DECLARE vida DECIMAL(12,2);
+
+    SELECT precio_unitario, vida_util_metros
+    INTO precio, vida
+    FROM catalogo_precio
+    WHERE id = NEW.id_catalogo AND activo = TRUE;
+
+    IF precio IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'El producto no existe o esta inactivo en el catalogo';
+    END IF;
+
+    SET NEW.precio_unitario = precio;
+    SET NEW.vida_util_metros = vida;
+END$$
+
+CREATE TRIGGER despues_actualizar_catalogo_precio
+AFTER UPDATE ON catalogo_precio
+FOR EACH ROW
+BEGIN
+    IF OLD.precio_unitario <> NEW.precio_unitario THEN
+        INSERT INTO historial_precio
+        (id_catalogo, precio_anterior, precio_nuevo, usuario)
+        VALUES
+        (NEW.id, OLD.precio_unitario, NEW.precio_unitario, CURRENT_USER());
+    END IF;
+END$$
+
+CREATE TRIGGER auditar_actualizacion_catalogo_precio
+AFTER UPDATE ON catalogo_precio
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria
+    (tabla_afectada, operacion, id_registro, usuario, valor_anterior, valor_nuevo)
+    VALUES
+    ('catalogo_precio', 'UPDATE', NEW.id, CURRENT_USER(),
+     JSON_OBJECT('nombre', OLD.nombre, 'precio_unitario', OLD.precio_unitario, 'activo', OLD.activo),
+     JSON_OBJECT('nombre', NEW.nombre, 'precio_unitario', NEW.precio_unitario, 'activo', NEW.activo));
+END$$
+
+CREATE TRIGGER auditar_cambio_detalle_cotizacion
+AFTER UPDATE ON detalle_cotizacion
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria
+    (tabla_afectada, operacion, id_registro, usuario, valor_anterior, valor_nuevo)
+    VALUES
+    ('detalle_cotizacion', 'UPDATE', NEW.id, CURRENT_USER(),
+     JSON_OBJECT('cantidad', OLD.cantidad, 'tipo_calculo', OLD.tipo_calculo),
+     JSON_OBJECT('cantidad', NEW.cantidad, 'tipo_calculo', NEW.tipo_calculo));
+END$$
+
+CREATE TRIGGER auditar_insertar_detalle_cotizacion
+AFTER INSERT ON detalle_cotizacion
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria
+    (tabla_afectada, operacion, id_registro, usuario, valor_nuevo)
+    VALUES
+    ('detalle_cotizacion', 'INSERT', NEW.id, CURRENT_USER(),
+     JSON_OBJECT('id_cotizacion', NEW.id_cotizacion, 'id_catalogo', NEW.id_catalogo,
+                 'cantidad', NEW.cantidad, 'precio_unitario', NEW.precio_unitario));
+END$$
+
+CREATE TRIGGER auditar_eliminar_detalle_cotizacion
+AFTER DELETE ON detalle_cotizacion
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria
+    (tabla_afectada, operacion, id_registro, usuario, valor_anterior)
+    VALUES
+    ('detalle_cotizacion', 'DELETE', OLD.id, CURRENT_USER(),
+     JSON_OBJECT('id_cotizacion', OLD.id_cotizacion, 'id_catalogo', OLD.id_catalogo,
+                 'cantidad', OLD.cantidad, 'precio_unitario', OLD.precio_unitario));
+END$$
+
+CREATE TRIGGER auditar_cambio_gasto_real
+AFTER UPDATE ON gasto_real
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria
+    (tabla_afectada, operacion, id_registro, usuario, valor_anterior, valor_nuevo)
+    VALUES
+    ('gasto_real', 'UPDATE', NEW.id, CURRENT_USER(),
+     JSON_OBJECT('valor_real', OLD.valor_real, 'observacion', OLD.observacion),
+     JSON_OBJECT('valor_real', NEW.valor_real, 'observacion', NEW.observacion));
+END$$
+
+CREATE TRIGGER auditar_insertar_gasto_real
+AFTER INSERT ON gasto_real
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria
+    (tabla_afectada, operacion, id_registro, usuario, valor_nuevo)
+    VALUES
+    ('gasto_real', 'INSERT', NEW.id, CURRENT_USER(),
+     JSON_OBJECT('id_cotizacion', NEW.id_cotizacion, 'id_rubro', NEW.id_rubro,
+                 'valor_real', NEW.valor_real));
+END$$
+
+CREATE TRIGGER auditar_eliminar_gasto_real
+AFTER DELETE ON gasto_real
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria
+    (tabla_afectada, operacion, id_registro, usuario, valor_anterior)
+    VALUES
+    ('gasto_real', 'DELETE', OLD.id, CURRENT_USER(),
+     JSON_OBJECT('id_cotizacion', OLD.id_cotizacion, 'id_rubro', OLD.id_rubro,
+                 'valor_real', OLD.valor_real));
+END$$
+
+DELIMITER ;

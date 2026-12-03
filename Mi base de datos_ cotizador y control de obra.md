@@ -84,3 +84,15 @@ erDiagram
 | `detalle_cotizacion` | Guarda los ítems y las cantidades presupuestadas. |
 | `ejecucion_obra` | Guarda los días y metros reales. |
 | `gasto_real` | Guarda el gasto real por cada rubro. |
+
+
+
+## Disparadores
+
+El script también incluye disparadores (`TRIGGER`) para tareas que sí deben ocurrir automáticamente:
+
+- `antes_insertar_detalle_cotizacion`: toma el precio y la vida útil vigentes del catálogo cuando se agrega una línea.
+- `despues_actualizar_catalogo_precio`: guarda el cambio de precio en `historial_precio`.
+- `auditar_actualizacion_catalogo_precio`: registra cambios del catálogo en `auditoria`.
+- `auditar_insertar_detalle_cotizacion` y `auditar_eliminar_detalle_cotizacion`: conservan altas y eliminaciones de líneas.
+- `auditar_cambio_gasto_real`, `auditar_insertar_gasto_real` y `auditar_eliminar_gasto_real`: conservan el historial de gastos reales.
