@@ -142,7 +142,6 @@ CREATE TABLE historial_precio(
     FOREIGN KEY (id_catalogo) REFERENCES catalogo_precio(id)
 );
 
-
 -- -------------------------------------------------------------
 -- DISPARADORES DE CONTROL
 -- -------------------------------------------------------------
@@ -353,3 +352,140 @@ INSERT INTO gasto_real (id_cotizacion, id_rubro, valor_real, observacion) VALUES
 (1, 5, 1060000, 'Gasto real de combustible'),
 (1, 6, 980000, 'Gasto real de alimentacion'),
 (1, 7, 72000, 'Gasto real de diversos');
+
+
+-- -------------------------------------------------------------
+-- VISTAS: calculos listos para usar en la aplicacion
+-- -------------------------------------------------------------
+
+CREATE OR REPLACE VIEW vista_detalle_cotizacion AS
+SELECT
+    dc.id,
+    c.codigo AS codigo_cotizacion,
+    cp.nombre AS item,
+    r.nombre AS rubro,
+    u.nombre AS unidad,
+    dc.cantidad,
+    dc.tipo_calculo,
+    dc.precio_unitario,
+    CASE
+        WHEN dc.tipo_calculo = 'DESGASTE'
+            THEN ROUND((dc.cantidad / dc.vida_util_metros) * dc.precio_unitario, 2)
+        WHEN dc.tipo_calculo = 'COMBUSTIBLE'
+            THEN ROUND(dc.cantidad * cc.galones_por_metro * dc.precio_unitario, 2)
+        ELSE ROUND(dc.cantidad * dc.precio_unitario, 2)
+    END AS subtotal
+FROM detalle_cotizacion dc
+JOIN cotizacion c ON c.id = dc.id_cotizacion
+JOIN catalogo_precio cp ON cp.id = dc.id_catalogo
+JOIN rubro r ON r.id = cp.id_rubro
+JOIN unidad u ON u.id = cp.id_unidad
+JOIN obra o ON o.id = c.id_obra
+LEFT JOIN consumo_combustible cc ON cc.id = o.id_consumo_combustible;
+
+CREATE OR REPLACE VIEW vista_presupuesto_rubro AS
+SELECT
+    c.id AS id_cotizacion,
+    c.codigo AS codigo_cotizacion,
+    r.id AS id_rubro,
+    r.nombre AS rubro,
+    ROUND(SUM(v.subtotal), 2) AS valor_presupuestado
+FROM vista_detalle_cotizacion v
+JOIN cotizacion c ON c.codigo = v.codigo_cotizacion
+JOIN rubro r ON r.nombre = v.rubro
+GROUP BY c.id, c.codigo, r.id, r.nombre;
+
+CREATE OR REPLACE VIEW vista_resumen_cotizacion AS
+SELECT
+    c.id AS id_cotizacion,
+    c.codigo AS codigo_cotizacion,
+    o.nombre AS obra,
+    tp.nombre AS tipo_proyecto,
+    o.metros_planeados,
+    cc.diametro_pulgadas,
+    o.dias_planeados,
+    ROUND(SUM(v.subtotal), 2) AS costos_directos,
+    ROUND(SUM(v.subtotal) * (SELECT valor FROM parametro WHERE codigo = 'ADMINISTRACION'), 2) AS administracion,
+    ROUND(SUM(v.subtotal) * (SELECT valor FROM parametro WHERE codigo = 'IMPREVISTOS'), 2) AS imprevistos,
+    ROUND(SUM(v.subtotal) * tp.porcentaje_utilidad, 2) AS utilidad,
+    ROUND(SUM(v.subtotal) * tp.porcentaje_utilidad * (SELECT valor FROM parametro WHERE codigo = 'IVA'), 2) AS iva,
+    ROUND(SUM(v.subtotal) * (
+        1
+        + (SELECT valor FROM parametro WHERE codigo = 'ADMINISTRACION')
+        + (SELECT valor FROM parametro WHERE codigo = 'IMPREVISTOS')
+        + tp.porcentaje_utilidad
+        + tp.porcentaje_utilidad * (SELECT valor FROM parametro WHERE codigo = 'IVA')
+    ), 2) AS total_cotizacion,
+    ROUND(o.metros_planeados / o.dias_planeados, 4) AS rendimiento_planeado
+FROM cotizacion c
+JOIN obra o ON o.id = c.id_obra
+JOIN tipo_proyecto tp ON tp.id = o.id_tipo_proyecto
+JOIN consumo_combustible cc ON cc.id = o.id_consumo_combustible
+JOIN vista_detalle_cotizacion v ON v.codigo_cotizacion = c.codigo
+GROUP BY c.id, c.codigo, o.nombre, tp.nombre, o.metros_planeados,
+         cc.diametro_pulgadas, o.dias_planeados, tp.porcentaje_utilidad;
+
+CREATE OR REPLACE VIEW vista_presupuesto_vs_real AS
+SELECT
+    c.codigo AS codigo_cotizacion,
+    r.nombre AS rubro,
+    ROUND(COALESCE(p.valor_presupuestado, 0), 2) AS valor_presupuestado,
+    ROUND(COALESCE(g.valor_real, 0), 2) AS valor_real,
+    ROUND(
+        COALESCE(g.valor_real, 0) - COALESCE(p.valor_presupuestado, 0),
+        2
+    ) AS diferencia,
+    ROUND(
+        CASE
+            WHEN COALESCE(p.valor_presupuestado, 0) = 0 THEN NULL
+            ELSE (
+                (
+                    COALESCE(g.valor_real, 0) - p.valor_presupuestado
+                ) / p.valor_presupuestado
+            ) * 100
+        END,
+        2
+    ) AS porcentaje_diferencia,
+    CASE
+        WHEN COALESCE(p.valor_presupuestado, 0) = 0 THEN 'VERDE'
+        WHEN (
+            COALESCE(g.valor_real, 0) - p.valor_presupuestado
+        ) / NULLIF(p.valor_presupuestado, 0) <= 0 THEN 'VERDE'
+        WHEN (
+            COALESCE(g.valor_real, 0) - p.valor_presupuestado
+        ) / NULLIF(p.valor_presupuestado, 0) <= 0.10 THEN 'AMARILLO'
+        ELSE 'ROJO'
+    END AS semaforo
+FROM cotizacion c
+CROSS JOIN rubro r
+LEFT JOIN vista_presupuesto_rubro p
+    ON p.id_cotizacion = c.id
+    AND p.id_rubro = r.id
+LEFT JOIN gasto_real g
+    ON g.id_cotizacion = c.id
+    AND g.id_rubro = r.id;
+
+CREATE OR REPLACE VIEW vista_control_obra AS
+SELECT
+    rc.codigo_cotizacion,
+    rc.costos_directos AS costos_directos_presupuestados,
+    ROUND(SUM(pr.valor_real), 2) AS costos_directos_reales,
+    ROUND(SUM(pr.valor_real) - rc.costos_directos, 2) AS sobrecosto,
+    rc.imprevistos,
+    ROUND(GREATEST(SUM(pr.valor_real) - rc.costos_directos - rc.imprevistos, 0), 2) AS descuento_utilidad,
+    ROUND(rc.utilidad - GREATEST(SUM(pr.valor_real) - rc.costos_directos - rc.imprevistos, 0), 2) AS utilidad_real,
+    rc.rendimiento_planeado,
+    ROUND(eo.metros_reales / eo.dias_reales, 4) AS rendimiento_real,
+    ROUND((eo.metros_reales / eo.dias_reales) - rc.rendimiento_planeado, 4) AS diferencia_rendimiento,
+    ROUND(((eo.metros_reales / eo.dias_reales) / rc.rendimiento_planeado - 1) * 100, 2) AS porcentaje_rendimiento
+FROM vista_resumen_cotizacion rc
+JOIN ejecucion_obra eo ON eo.id_cotizacion = rc.id_cotizacion
+JOIN vista_presupuesto_vs_real pr ON pr.codigo_cotizacion = rc.codigo_cotizacion
+GROUP BY rc.codigo_cotizacion, rc.costos_directos, rc.imprevistos, rc.utilidad,
+         rc.rendimiento_planeado, eo.metros_reales, eo.dias_reales;
+
+-- CONSULTAS PARA PROBAR LA BASE DE DATOS
+-- SELECT * FROM vista_detalle_cotizacion;
+-- SELECT * FROM vista_resumen_cotizacion;
+-- SELECT * FROM vista_presupuesto_vs_real;
+-- SELECT * FROM vista_control_obra;
