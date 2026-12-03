@@ -267,3 +267,89 @@ BEGIN
 END$$
 
 DELIMITER ;
+
+-- -------------------------------------------------------------
+-- DATOS INICIALES
+-- -------------------------------------------------------------
+
+INSERT INTO tipo_proyecto (nombre, porcentaje_utilidad) VALUES
+('Construccion solo mano de obra', 0.30000),
+('Construccion con materiales', 0.12000),
+('Consultoria', 0.20000);
+
+INSERT INTO rubro (nombre, orden) VALUES
+('Equipos', 1),
+('Materiales', 2),
+('Mano de obra', 3),
+('Transporte', 4),
+('Combustible', 5),
+('Alimentacion e hidratacion', 6),
+('Diversos', 7);
+
+INSERT INTO unidad (nombre) VALUES
+('dia'),
+('unidad'),
+('metro'),
+('bulto 50 kg'),
+('viaje'),
+('galon'),
+('persona-dia'),
+('paso');
+
+INSERT INTO parametro (codigo, nombre, valor, descripcion) VALUES
+('ADMINISTRACION', 'Administracion', 0.100000, 'Porcentaje aplicado a los costos directos'),
+('IMPREVISTOS', 'Imprevistos', 0.050000, 'Porcentaje aplicado a los costos directos'),
+('IVA', 'IVA', 0.190000, 'Porcentaje aplicado unicamente sobre la utilidad');
+
+INSERT INTO consumo_combustible (diametro_pulgadas, galones_por_metro) VALUES
+(3.00, 0.3000),
+(4.00, 0.4500),
+(6.00, 0.7000);
+
+INSERT INTO catalogo_precio (nombre, id_rubro, id_unidad, precio_unitario, vida_util_metros) VALUES
+('Compresor', 1, 1, 450000, NULL),
+('Perforadora', 1, 1, 350000, NULL),
+('Broca de 4 pulgadas', 1, 2, 2400000, 1000),
+('Barra de anclaje', 2, 3, 38000, NULL),
+('Cemento para lechada', 2, 4, 34000, NULL),
+('Platina y tuerca de anclaje', 2, 2, 45000, NULL),
+('Operador de perforadora', 3, 1, 180000, NULL),
+('Ayudante', 3, 1, 95000, NULL),
+('Residente de obra', 3, 1, 250000, NULL),
+('Movilizacion de equipos', 4, 5, 800000, NULL),
+('ACPM', 5, 6, 16500, NULL),
+('Alimentacion e hidratacion', 6, 7, 28000, NULL),
+('Peaje', 7, 8, 18000, NULL);
+
+INSERT INTO obra (nombre, id_tipo_proyecto, id_consumo_combustible, metros_planeados, dias_planeados, estado)
+VALUES ('Perforacion para anclajes de un talud', 2, 2, 120, 6, 'EN_EJECUCION');
+
+INSERT INTO cotizacion (id_obra, codigo, fecha, estado, observacion)
+VALUES (1, 'COT-2026-001', '2026-12-02', 'APROBADA', 'Cotizacion inicial del reto tecnico');
+
+INSERT INTO detalle_cotizacion (id_cotizacion, id_catalogo, cantidad, tipo_calculo) VALUES
+(1, 1, 6, 'NORMAL'),
+(1, 2, 6, 'NORMAL'),
+(1, 3, 120, 'DESGASTE'),
+(1, 4, 120, 'NORMAL'),
+(1, 5, 60, 'NORMAL'),
+(1, 6, 20, 'NORMAL'),
+(1, 7, 6, 'NORMAL'),
+(1, 8, 18, 'NORMAL'),
+(1, 9, 6, 'NORMAL'),
+(1, 10, 2, 'NORMAL'),
+(1, 11, 120, 'COMBUSTIBLE'),
+(1, 12, 30, 'NORMAL'),
+(1, 13, 4, 'NORMAL');
+
+INSERT INTO ejecucion_obra (id_cotizacion, dias_reales, metros_reales, fecha_ejecucion, observacion)
+VALUES (1, 7, 120, '2026-12-02', 'La obra termino en 7 dias en vez de 6');
+
+INSERT INTO gasto_real (id_cotizacion, id_rubro, valor_real, observacion) VALUES
+(1, 1, 5500000, 'Gasto real de equipos'),
+(1, 2, 7350000, 'Gasto real de materiales'),
+(1, 3, 4850000, 'Gasto real de mano de obra'),
+(1, 4, 1600000, 'Gasto real de transporte'),
+(1, 5, 1060000, 'Gasto real de combustible'),
+(1, 6, 980000, 'Gasto real de alimentacion'),
+(1, 7, 72000, 'Gasto real de diversos');
