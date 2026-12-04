@@ -1,6 +1,62 @@
-# Mi base de datos: cotizador y control de obra
+# Base de datos IGMAS
 
-## Diagrama de relaciones
+Base de datos MySQL del sistema **IGMAS: cotizador y control de obra**.
+
+Este repositorio contiene el modelo relacional, el script de creación, los datos iniciales, las vistas de consulta, los disparadores y las estructuras de auditoría utilizadas por el backend y el frontend del sistema.
+
+## Repositorios relacionados
+
+- **Frontend:** [Front_IGMAS](https://github.com/Johanbadillo/Front_IGMAS)
+
+- **Backend:** [Backend_IGMAS](https://github.com/Johanbadillo/Backend_IGMAS.git)
+
+
+## Propósito
+
+La base de datos permite administrar el ciclo completo de una obra:
+
+- Clasificar la obra por tipo de proyecto.
+
+- Definir los metros y días planeados.
+
+- Asociar un diámetro y consumo de combustible.
+
+- Crear cotizaciones para cada obra.
+
+- Registrar los detalles presupuestados.
+
+- Consultar precios y unidades desde un catálogo centralizado.
+
+- Registrar la ejecución real de la obra.
+
+- Registrar los gastos reales por rubro.
+
+- Comparar el presupuesto con la ejecución.
+
+- Mantener el historial de cambios de precios, detalles y gastos.
+
+## Requisitos
+
+- MySQL 8.0 o una versión compatible.
+
+## Instalación
+
+1. Instala e inicia el servidor MySQL.
+
+1. Descarga o clona este repositorio.
+
+1. Abre el script SQL principal incluido en el proyecto.
+
+1. Ejecútalo desde MySQL Workbench, la consola de MySQL o una herramienta equivalente.
+
+1. Verifica que se hayan creado las tablas, los datos iniciales, las vistas y los triggers.
+
+1. Configura el backend para conectarse a la base de datos creada.
+
+
+El nombre definitivo de la base de datos debe coincidir con el nombre configurado en el backend.
+
+## Modelo relacional
 
 ```mermaid
 erDiagram
@@ -70,24 +126,26 @@ erDiagram
     }
 ```
 
-## Tablas más importantes
+## Tablas principales
 
-| Tabla | Para qué sirve |
-|---|---|
-| `tipo_proyecto` | Guarda el porcentaje de utilidad según el tipo de obra. |
-| `rubro` | Guarda Equipos, Materiales, Mano de obra y los demás rubros. |
-| `catalogo_precio` | Es la fuente única de precios. |
-| `parametro` | Guarda Administración, Imprevistos e IVA para que sean editables. |
-| `consumo_combustible` | Guarda el consumo según el diámetro de perforación. |
+| Tabla | Propósito |
+| --- | --- |
+| `tipo_proyecto` | Guarda los tipos de obra y el porcentaje de utilidad correspondiente. |
+| `rubro` | Clasifica los costos, por ejemplo equipos, materiales, mano de obra, transporte, combustible, alimentación y diversos. |
+| `unidad` | Define la unidad de medida utilizada por los elementos del catálogo. |
+| `catalogo_precio` | Es la fuente central de precios, unidades y vida útil de los elementos cotizables. |
+| `parametro` | Guarda porcentajes editables como administración, imprevistos e IVA. |
+| `consumo_combustible` | Guarda el consumo de combustible según el diámetro de perforación. |
 | `obra` | Guarda los datos generales del proyecto y referencia el consumo mediante `id_consumo_combustible`. |
-| `cotizacion` | Identifica la cotización de la obra. |
-| `detalle_cotizacion` | Guarda los ítems y las cantidades presupuestadas. |
-| `ejecucion_obra` | Guarda los días y metros reales. |
-| `gasto_real` | Guarda el gasto real por cada rubro. |
+| `cotizacion` | Identifica la cotización asociada a una obra. |
+| `detalle_cotizacion` | Guarda los ítems, cantidades y valores utilizados en el presupuesto. |
+| `ejecucion_obra` | Guarda los días y metros ejecutados realmente. |
+| `gasto_real` | Guarda el gasto ejecutado por cotización y rubro. |
+| `historial_precio` | Conserva los cambios realizados a los precios del catálogo. |
+| `auditoria` | Registra operaciones relevantes de inserción, actualización y eliminación. |
 
+## Organización de una obra
 
-
-## Estructura del proyexto
 ```
 OBRA
 │
@@ -116,19 +174,21 @@ OBRA
     └── Diversos
 ```
 
+## Vistas de consulta
 
-## Vistas para mostrar en la aplicación
+Las vistas entregan la información calculada que consume el backend:
 
-- `vista_detalle_cotizacion`: muestra cada ítem con su subtotal.
-- `vista_resumen_cotizacion`: muestra costos directos, AIU, IVA y total.
-- `vista_presupuesto_vs_real`: muestra diferencias y semáforo por rubro.
-- `vista_control_obra`: muestra sobrecosto, utilidad real y rendimiento.
+- `vista_detalle_cotizacion`: muestra cada ítem de una cotización con su subtotal.
 
-La obra no guarda el diámetro como llave foránea decimal. Guarda `id_consumo_combustible`, que apunta al catálogo donde están el diámetro y los galones por metro. Así se pueden agregar nuevos diámetros sin cambiar la estructura de `obra`.
+- `vista_resumen_cotizacion`: muestra costos directos, administración, imprevistos, utilidad, IVA y total.
 
-## Vistas y disparadores
+- `vista_presupuesto_vs_real`: compara el presupuesto con el gasto real por rubro y muestra la desviación.
 
-Las vistas no guardan totales físicamente. Se vuelven a calcular automáticamente cada vez que se consultan. Por eso, si se cambia una cantidad, se agrega un detalle, se elimina un detalle o se modifica un gasto real, estas consultas muestran el resultado actualizado sin tener que ejecutar otro proceso:
+- `vista_control_obra`: muestra sobrecostos, utilidad real y rendimiento de la obra.
+
+Las vistas no almacenan los totales de forma permanente. Los cálculos se realizan nuevamente cada vez que se consultan. Por eso, el resultado se actualiza cuando se modifica una cantidad, se agrega o elimina un detalle o se registra un gasto real.
+
+Consultas de validación:
 
 ```sql
 SELECT * FROM vista_detalle_cotizacion;
@@ -137,14 +197,114 @@ SELECT * FROM vista_presupuesto_vs_real;
 SELECT * FROM vista_control_obra;
 ```
 
-El script también incluye disparadores (`TRIGGER`) para tareas que sí deben ocurrir automáticamente:
+## Triggers y auditoría
 
-- `antes_insertar_detalle_cotizacion`: toma el precio y la vida útil vigentes del catálogo cuando se agrega una línea.
-- `despues_actualizar_catalogo_precio`: guarda el cambio de precio en `historial_precio`.
-- `auditar_actualizacion_catalogo_precio`: registra cambios del catálogo en `auditoria`.
-- `auditar_insertar_detalle_cotizacion` y `auditar_eliminar_detalle_cotizacion`: conservan altas y eliminaciones de líneas.
-- `auditar_cambio_gasto_real`, `auditar_insertar_gasto_real` y `auditar_eliminar_gasto_real`: conservan el historial de gastos reales.
+El script incluye triggers para automatizar tareas y conservar el historial de cambios:
 
-Esto separa correctamente las responsabilidades: las vistas calculan resultados actualizados y los disparadores registran cambios o copian el precio histórico de una cotización.
+- `antes_insertar_detalle_cotizacion`: toma el precio y la vida útil vigentes del catálogo al agregar una línea.
 
-El precio queda guardado también en `detalle_cotizacion`. Así, si el ACPM pasa de $16.500 a $17.200 en el catálogo, las cotizaciones nuevas toman el precio nuevo, pero una cotización anterior conserva el precio que utilizó originalmente.
+- `despues_actualizar_catalogo_precio`: registra el cambio de precio en `historial_precio`.
+
+- `auditar_actualizacion_catalogo_precio`: registra actualizaciones del catálogo en `auditoria`.
+
+- `auditar_insertar_detalle_cotizacion`: registra la creación de líneas de cotización.
+
+- `auditar_eliminar_detalle_cotizacion`: registra la eliminación de líneas de cotización.
+
+- `auditar_cambio_gasto_real`: registra modificaciones de gastos reales.
+
+- `auditar_insertar_gasto_real`: registra nuevos gastos reales.
+
+- `auditar_eliminar_gasto_real`: registra la eliminación de gastos reales.
+
+El precio también queda guardado en `detalle_cotizacion`. De esta manera, si el precio actual del catálogo cambia, las cotizaciones nuevas utilizan el precio actualizado, mientras que las cotizaciones anteriores conservan el valor utilizado originalmente.
+
+## Relación con el backend
+
+El backend Spring Boot se conecta a esta base de datos mediante JPA y expone los endpoints REST que utiliza el frontend.
+
+El backend consulta principalmente las entidades y recursos relacionados con:
+
+```
+obra
+cotizacion
+detalle-cotizacion
+gasto-real
+ejecucion-obra
+parametro
+rubro
+tipo-proyecto
+consumo-combustible
+catalogo-precio
+```
+
+El frontend consume estos datos desde el backend, normalmente en:
+
+```
+http://localhost:8080
+```
+
+La base de datos no se consulta directamente desde el navegador. La comunicación correcta es:
+
+```
+Frontend → Backend Spring Boot → MySQL
+```
+
+## Caso de prueba
+
+El sistema puede utilizar el caso de una perforación de **120 metros lineales para anclajes de un talud**, con diámetro de **4 pulgadas** y una duración planeada de **6 días**.
+
+La ejecución real corresponde a **120 metros en 7 días**, lo que permite validar:
+
+- Diferencias entre días planeados y reales.
+
+- Diferencias entre metros planeados y reales.
+
+- Gastos reales por rubro.
+
+- Sobrecostos.
+
+- Utilidad real.
+
+- Rendimiento de la obra.
+
+## Validaciones después de la instalación
+
+Después de ejecutar el script, se recomienda confirmar que existan las tablas principales:
+
+```sql
+SHOW TABLES;
+```
+
+Para revisar las vistas:
+
+```sql
+SHOW FULL TABLES WHERE TABLE_TYPE = 'VIEW';
+```
+
+Para revisar los triggers:
+
+```sql
+SHOW TRIGGERS;
+```
+
+También se pueden consultar los datos iniciales:
+
+```sql
+SELECT * FROM tipo_proyecto;
+SELECT * FROM rubro;
+SELECT * FROM unidad;
+SELECT * FROM parametro;
+SELECT * FROM consumo_combustible;
+SELECT * FROM catalogo_precio;
+```
+
+## Notas importantes
+
+- El script SQL debe ejecutarse antes de iniciar el backend.
+
+- Las credenciales de MySQL deben configurarse en el backend y no deben publicarse en el repositorio.
+
+- Las tablas, vistas y triggers deben conservar sus nombres para que coincidan con las consultas y entidades del backend.
+
+- Las vistas calculan los resultados actuales y los triggers se encargan de copiar precios históricos y registrar cambios.
